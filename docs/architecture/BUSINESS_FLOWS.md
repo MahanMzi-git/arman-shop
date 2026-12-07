@@ -1,0 +1,81 @@
+# Arman Shop — Business Flows and State Rules
+Version: 1.0-draft | Date: 2026-12-07
+
+## 1. Purchase flow
+1. Customer adds ProductVariant to cart; no stock reservation occurs at this stage.
+2. Cart prices are live. Backend validates price, promotion, stock and quantity limits.
+3. Customer provides account/guest contact and address, then selects shipping method.
+4. Backend calculates merchandise, discounts, shipping and final payable amount.
+5. Customer reviews final summary. Any changed amount requires renewed confirmation.
+6. Client submits an idempotency key.
+7. In one database transaction, backend creates order/items/snapshots and reserves stock, coupon capacity and/or loyalty points. If any required reservation fails, roll back.
+8. Commit transaction; create Payment attempt and initiate gateway interaction.
+9. Customer is redirected to gateway.
+10. Backend verifies outcome server-to-server.
+11. On confirmed success, finalize payment, consume reservations and convert reserved stock to sale exactly once.
+12. On confirmed failure/cancellation, release reservations safely.
+13. On Unknown, keep resources held under controlled expiry/extension and reconciliation policy; never release based only on browser redirect or timeout.
+
+Do not keep a database transaction open while the customer is interacting with the gateway.
+
+## 2. Payment states
+Keep order and payment state machines separate. At minimum distinguish Pending, Paid, Failed and Unknown. Refund state is tracked independently, including partial refunds. A late success after an apparent timeout must be reconciled before any conflicting inventory/coupon/points release.
+
+## 3. Order cancellation
+- Before payment: cancel and release reservations only after payment state is known.
+- Paid but not yet processed: accept cancellation request subject to store policy and admin authorization; initiate refund separately.
+- Processing: manual decision according to fulfillment progress.
+- Shipped: use return/failed-delivery process, not ordinary pre-shipment cancellation.
+- Delivered: use return workflow.
+Cancellation is not equivalent to a successful refund.
+
+## 4. Shipping
+- Shipping coverage and rates are admin-configured by area and method.
+- Backend computes fees; order stores a snapshot.
+- One normal shipment per order in V1; schema supports multiple shipments.
+- Shipment has its own status/history. Order status and shipment status are not the same state machine.
+- Tracking details are manually entered in V1.
+- Delivery confirmation advances order to Delivered.
+
+## 5. Returns and refunds
+- Return request eligibility is based on delivered state and configured policy.
+- Proposed 7-day default is provisional only; verify current Iranian legal requirements and product-specific exceptions before launch.
+- Return inspection determines whether item is restockable.
+- Inventory is increased only through an InventoryMovement after inspection and only if resalable.
+- Refund amount is based on actual paid amounts and item-level allocations, not current catalog price.
+- Partial return produces proportional refund and proportional loyalty reversal/restoration.
+- Refund execution and status belong to Payments; return eligibility and inspection belong to Returns.
+- Unknown refund result is reconciled; do not mark as successful prematurely.
+
+## 6. Promotions, coupons and loyalty
+- Automatic Promotion: fixed or percentage, active window, product targeting.
+- If several automatic promotions qualify, choose greatest customer benefit; stable ID breaks ties.
+- One public/general Coupon per order; minimum order, global and per-customer usage limits.
+- Coupon and automatic product promotion do not stack.
+- Coupon and Loyalty redemption do not stack.
+- Loyalty can combine with automatic product promotion.
+- Loyalty points awarded only after Delivered, based on eligible net product amount after discounts, excluding shipping and refunded portions.
+- One point equals one Toman of store credit for display/redemption.
+- Default maximum redemption: 20% of eligible merchandise total after automatic promotions.
+- Points expire 12 months after earning; oldest-expiring points are consumed first.
+- Coupon/points reservations are finalized only on confirmed payment and released only after confirmed cancellation/expiry plus payment-state checks.
+- Exact coupon-vs-automatic-promotion pricing basis must be finalized before implementation; see DATABASE_SCHEMA.md.
+
+## 7. Guest checkout and account linking
+- Guest cart uses a secure server-managed identifier and initially expires after 30 days.
+- Guest order has secure ownership verification.
+- Order number alone is never sufficient to view or claim an order.
+- Linking guest orders to an account requires verified ownership, not mere email/mobile equality.
+- On successful link, coupon per-customer usage history is reconciled to prevent limit circumvention.
+
+## 8. Notifications
+Notifications are asynchronous and must not be part of the critical order/payment database transaction. Use an outbox or equivalent reliable event handoff where needed so committed business events are not lost between database commit and queue publication. Provider failures retry with limits/backoff and are visible to admins. OTP values and secrets are never logged.
+
+## 9. Inventory
+- Available = on_hand - reserved.
+- Reserve at checkout/order creation, not add-to-cart.
+- PostgreSQL transaction and row-level locking are authoritative.
+- Successful payment converts reservation to sale exactly once.
+- Reservation expiry is configurable; initial default 15 minutes.
+- Unknown payment must prevent premature release; reconcile or extend/hold and raise an exception.
+- Every physical stock adjustment is an immutable InventoryMovement; reservations are not physical movements.
