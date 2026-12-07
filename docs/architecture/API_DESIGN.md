@@ -59,10 +59,15 @@ Exact field names and status-code mapping must be centralized and documented. Ne
 - `/content/`
 - `/admin/` or permission-protected operational endpoints
 
+### Resource ownership clarification
+Resource URLs are public API vocabulary, not Django app names. `/auth/`, `/accounts/` and `/addresses/` belong to `identity`; products/categories/brands to `catalog`; `/cart/` to `cart`; `/checkout/` and `/orders/` to `orders`; payments/refunds to `payments`; shipments/returns to `fulfillment`; promotions/coupons to `promotions`; loyalty to `loyalty`; notifications to `notifications`; content to `content`. Return allocation is proposed in [ADR-0001](../decisions/ADR-0001-module-ownership.md), not an approved independent Returns app. Admin endpoints delegate to the same owners; `operations` coordinates reports and proposed audit queries, not every admin write. Inventory contracts follow the same proposed ADR; route spelling does not create extra modules.
+
 ## 5. Checkout contract
 The client submits chosen variant quantities, address/shipping selection and optional coupon or points redemption intent. The server reloads authoritative product, price, promotion, stock and shipping data, validates eligibility, creates the order and reservations atomically, and returns a server-calculated summary and payment next step.
 
 If price/discount/shipping changes since the customer's last review, return a structured response requiring explicit confirmation rather than silently charging a different amount.
+
+Basic checkout is an implementation increment using base prices and shipping. Until Promotions/Loyalty integration is enabled, reject coupon/points intent explicitly. Full V1 checkout must follow [Business Flows](BUSINESS_FLOWS.md), with exclusive coupon/automatic branches and atomic reservation of all enabled resources. Pricing details marked [ADR-0002](../decisions/ADR-0002-checkout-pricing.md) remain OPEN ARCHITECTURAL DECISION; this API document does not approve a calculation policy. Orders coordinates quotes/order snapshots; each owner validates its own eligibility/capacity.
 
 ## 6. Payment contract
 - Create Payment attempt before gateway redirect.

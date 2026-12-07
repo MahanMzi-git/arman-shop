@@ -1,6 +1,11 @@
 # Arman Shop — Business Flows and State Rules
 Version: 1.0-draft | Date: 2026-12-07
 
+## Ownership and delivery scope
+This is the complete V1 target flow, not implemented functionality. `orders` owns checkout/order lifecycle; `payments` owns attempts, verification, refunds and reconciliation; `promotions` owns discounts/coupon capacity; `loyalty` owns points; `identity` owns customers/addresses. [ADR-0001](../decisions/ADR-0001-module-ownership.md), status Proposed, assigns inventory to `catalog`, shipping/returns to `fulfillment` and audit to `operations`. Treat these disputed allocations as OPEN ARCHITECTURAL DECISION, not approval. Orders coordinates one database transaction through owner contracts.
+
+Basic checkout precedes discount integration in the [roadmap](IMPLEMENTATION_ROADMAP.md). It uses base prices and shipping and rejects coupon/points intent until supported. Promotion-enabled and loyalty-enabled checkout are later increments; complete V1 includes all applicable reservations and lifecycle reversals below.
+
 ## 1. Purchase flow
 1. Customer adds ProductVariant to cart; no stock reservation occurs at this stage.
 2. Cart prices are live. Backend validates price, promotion, stock and quantity limits.
@@ -44,11 +49,11 @@ Cancellation is not equivalent to a successful refund.
 - Inventory is increased only through an InventoryMovement after inspection and only if resalable.
 - Refund amount is based on actual paid amounts and item-level allocations, not current catalog price.
 - Partial return produces proportional refund and proportional loyalty reversal/restoration.
-- Refund execution and status belong to Payments; return eligibility and inspection belong to Returns.
+- Refund execution and status belong to `payments`; return eligibility, approval, inspection, restock decisions and refund entitlement requests belong to the proposed returns capability in `fulfillment` (ADR-0001). Catalog performs authorized physical restock movements; Payments alone executes/reconciles refunds.
 - Unknown refund result is reconciled; do not mark as successful prematurely.
 
 ## 6. Promotions, coupons and loyalty
-- Automatic Promotion: fixed or percentage, active window, product targeting.
+- Automatic Promotion: fixed or percentage, explicit activation and start/end dates, product targeting; separate from Catalog base prices. Category targeting and richer campaign rules may be staged later.
 - If several automatic promotions qualify, choose greatest customer benefit; stable ID breaks ties.
 - One public/general Coupon per order; minimum order, global and per-customer usage limits.
 - Coupon and automatic product promotion do not stack.
@@ -59,7 +64,7 @@ Cancellation is not equivalent to a successful refund.
 - Default maximum redemption: 20% of eligible merchandise total after automatic promotions.
 - Points expire 12 months after earning; oldest-expiring points are consumed first.
 - Coupon/points reservations are finalized only on confirmed payment and released only after confirmed cancellation/expiry plus payment-state checks.
-- Exact coupon-vs-automatic-promotion pricing basis must be finalized before implementation; see DATABASE_SCHEMA.md.
+- Coupon and automatic pricing are exclusive calculation branches, never sequentially stacked. Exact coupon basis/selection, caps, minimum basis and rounding/allocation remain **OPEN ARCHITECTURAL DECISION — ADR-0002 (Proposed)**; see [the proposed ADR](../decisions/ADR-0002-checkout-pricing.md) and [Database Schema](DATABASE_SCHEMA.md). Order snapshots retain the chosen branch and actual paid line allocations; no recommendation is approved by this flow.
 
 ## 7. Guest checkout and account linking
 - Guest cart uses a secure server-managed identifier and initially expires after 30 days.
